@@ -1,0 +1,7 @@
+.theos/
+packages/
+.DS_Store
+__pycache__/
+local.mk
+probes.mk
+tests/build/

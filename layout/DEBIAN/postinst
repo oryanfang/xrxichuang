@@ -1,0 +1,4 @@
+#!/bin/sh
+# 把西窗 App 注册到主屏幕
+uicache -p /Applications/XiChuang.app >/dev/null 2>&1 || true
+exit 0

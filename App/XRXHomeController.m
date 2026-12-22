@@ -1,0 +1,112 @@
+#import "XRXHomeController.h"
+#import "XRXLang.h"
+#import "XRXOutside.h"
+#import "XRXPrefs.h"
+#import "XRXPaper.h"
+
+#define XRX_STAY_SECONDS 2.0   // 停多久再进设置页
+
+@implementation XRXHomeController {
+    XRXWallLight *_wall;
+    UILabel *_name, *_place, *_title;
+    UIView *_veil;
+    BOOL _darkTop, _leaving;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = XRXT(@"西窗");
+    self.view.backgroundColor = UIColor.blackColor;
+    _wall = [[XRXWallLight alloc] initWithFrame:self.view.bounds];
+    _wall.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _wall.isAccessibilityElement = NO;
+    [self.view addSubview:_wall];
+    _veil = [[UIView alloc] initWithFrame:self.view.bounds];
+    _veil.autoresizingMask = _wall.autoresizingMask;
+    _veil.backgroundColor = [UIColor colorWithRed:.07 green:.07 blue:.11 alpha:1];
+    [self.view addSubview:_veil];
+
+    _name = [UILabel new];
+    _name.numberOfLines = 0;
+    _name.attributedText = XRXSet(@"西\n窗", 20, 0, 28);
+    _name.accessibilityLabel = XRXT(@"西窗");
+    _place = [UILabel new];
+    _title = [UILabel new];
+    _title.adjustsFontSizeToFitWidth = YES;
+    _title.accessibilityTraits = UIAccessibilityTraitHeader;
+    UIStackView *words = [[UIStackView alloc] initWithArrangedSubviews:@[ _title, _place ]];
+    words.axis = UILayoutConstraintAxisVertical;
+    words.alignment = UIStackViewAlignmentLeading;
+    [words setCustomSpacing:7 afterView:_title];
+    for (UIView *v in @[ _name, words ]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self.view addSubview:v]; }
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_name.topAnchor constraintEqualToAnchor:safe.topAnchor constant:14],
+        [_name.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-38],
+        [words.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:38],
+        [words.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-30],
+        [words.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-72],
+    ]];
+    self.view.accessibilityViewIsModal = YES;
+    [self.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(leave)]];
+}
+
+- (void)coverController:(UIViewController *)parent {
+    [parent addChildViewController:self];
+    self.view.frame = parent.view.bounds;
+    self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [parent.view addSubview:self.view];
+    [self didMoveToParentViewController:parent];
+    [self lookOutside];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [_wall arrive];
+#if XRX_DEBUG
+    if ([self.pretend containsString:@"hold"]) return;
+#endif
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(XRX_STAY_SECONDS * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self leave]; });
+}
+
+- (void)leave {
+    if (_leaving) return;
+    _leaving = YES;
+    self.view.userInteractionEnabled = NO;
+    [self.parentViewController setNeedsStatusBarAppearanceUpdate];
+    [UIView animateWithDuration:.5 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{ self.view.alpha = 0; } completion:^(BOOL done) {
+        [self willMoveToParentViewController:nil];
+        [self.view removeFromSuperview];
+        [self removeFromParentViewController];
+        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
+    }];
+}
+
+- (BOOL)leaving { return _leaving; }
+- (UIStatusBarStyle)preferredStatusBarStyle { return _darkTop ? UIStatusBarStyleDarkContent : UIStatusBarStyleLightContent; }
+
+- (void)lookOutside {
+#if XRX_DEBUG
+    XRXOutside out = XRXLookOutside(self.pretend);
+#else
+    XRXOutside out = XRXLookOutside(nil);
+#endif
+    XRXHomeState s = out.state;
+    XRXWallLook look = out.look;
+    _wall.look = look;
+    BOOL veiled = out.night && XRXWallLuminance(look, NO) > .5;   // 窗外是白天，这边却是晚上：别晃眼
+    _veil.alpha = veiled ? .68 : 0;
+    NSString *place = s.hasPlace ? XRXPrefString(kXRXHereName) : nil;
+    _place.hidden = !place.length;
+    _place.attributedText = XRXSet(place ?: @"", 16, 1.6, 22);
+    _title.attributedText = XRXSet(XRXT(XRXHomeWordsFor(s)), 32, XRXEnglish() ? .3 : 3.2, 42);
+
+    UIColor *deep = [UIColor colorWithRed:.20 green:.16 blue:.13 alpha:1], *pale = [UIColor colorWithRed:.98 green:.92 blue:.86 alpha:1];
+    UIColor *low = !veiled && XRXWallLuminance(look, YES) > .47 ? deep : pale;
+    BOOL darkTop = !veiled && XRXWallLuminance(look, NO) > .5;
+    _name.textColor = [darkTop ? deep : pale colorWithAlphaComponent:.8];
+    _title.textColor = low;
+    _place.textColor = [low colorWithAlphaComponent:.7];
+    if (darkTop != _darkTop) { _darkTop = darkTop; [self setNeedsStatusBarAppearanceUpdate]; }
+}
+@end

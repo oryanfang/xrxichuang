@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 不进沙盒、不用自己的容器：偏好写到 mobile 的公共偏好目录，SpringBoard 才读得到；
+	     也才能读系统「天气」App 的收藏城市 -->
+	<key>platform-application</key>
+	<true/>
+	<key>com.apple.private.security.no-container</key>
+	<true/>
+	<key>com.apple.private.security.no-sandbox</key>
+	<true/>
+	<!-- 别的 App 的数据容器另有一道存储保护，光 no-sandbox 读不了（读会报 257），
+	     要这一条才能读「天气」容器里的收藏。Filza 也是靠它 -->
+	<key>com.apple.private.security.storage.AppDataContainers</key>
+	<true/>
+	<!-- 平台应用要写明才能打开 GPU：预览里的雨后水珠用 Metal 画，缺了 MTLCreateSystemDefaultDevice 返回空 -->
+	<key>com.apple.security.iokit-user-client-class</key>
+	<array>
+		<string>AGXDeviceUserClient</string>
+		<string>AGXCommandQueue</string>
+		<string>AGXSharedUserClient</string>
+		<string>IOSurfaceRootUserClient</string>
+		<string>IOSurfaceAcceleratorClient</string>
+	</array>
+</dict>
+</plist>
