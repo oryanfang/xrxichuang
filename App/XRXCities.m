@@ -47,6 +47,7 @@ NSArray<XRXSavedLocation *> *XRXLoadSavedCities(NSString **error) {
         return @[];
     }
     NSArray<XRXSavedLocation *> *cities = XRXParseSavedLocations(data);
-    if (!cities.count) *error = [NSString stringWithFormat:XRXT(@"“天气”App 的收藏格式认不出来（%lu 字节）。"), (unsigned long)data.length];
+    // 收藏为空时文件也在，只是里面没有城市；有城市记录却一个都没读出来，才是格式变了
+    if (!cities.count && XRXHasLocationRecord(data)) *error = [NSString stringWithFormat:XRXT(@"“天气”App 的收藏格式认不出来（%lu 字节）。"), (unsigned long)data.length];
     return cities;
 }

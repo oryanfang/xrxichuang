@@ -603,7 +603,7 @@ static UIImage *XRXTrack(BOOL night) {   // 滑块的轨道：从亮到暗
 - (void)resolvePlaceZone {
     double lat = 0, lon = 0;
     BOOL have = NO;
-    NSString *zoneName = nil;
+    NSString *zoneName = nil, *savedName = nil;
 #if XRX_DEBUG
     NSString *fake = [NSString stringWithContentsOfFile:@"/var/mobile/Library/Caches/com.xyrith.xrxichuang.fake-location"
                                                encoding:NSUTF8StringEncoding error:nil];
@@ -613,6 +613,7 @@ static UIImage *XRXTrack(BOOL night) {   // 滑块的轨道：从亮到暗
     if (!have && XRXPrefHere(&lat, &lon)) {
         have = YES;
         zoneName = XRXPrefString(kXRXHereTimeZone);
+        savedName = XRXPrefString(kXRXHereName);
     }
     // 收藏里坐标最接近（0.3° 以内）的城市
     XRXSavedLocation *city = nil;
@@ -623,7 +624,8 @@ static UIImage *XRXTrack(BOOL night) {   // 滑块的轨道：从亮到暗
     }
     if (!zoneName) zoneName = city.timeZone;
     NSTimeZone *zone = zoneName ? [NSTimeZone timeZoneWithName:zoneName] : nil;
-    self.placeName = city.name ?: (have ? XRXPrefString(kXRXHereName) : XRXT(@"本机"));
+    // 存下的名字优先：定位来的地点附近可能正好收藏着另一座城市
+    self.placeName = savedName ?: city.name ?: (have ? XRXPrefString(kXRXHereName) : XRXT(@"本机"));
     self.placeZone = zone ?: NSTimeZone.localTimeZone;
     if (zone || !have) return;
     // 收藏里没有这个地点：先按手机时区显示，反查到了再换

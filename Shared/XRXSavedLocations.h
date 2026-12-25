@@ -18,3 +18,5 @@
 
 // 解析失败或没有城市时返回空数组；同一个坐标只出现一次
 NSArray<XRXSavedLocation *> *XRXParseSavedLocations(NSData *data);
+// 数据里有没有城市记录，不管读不读得懂：用来区分「没有收藏」和「格式变了」
+BOOL XRXHasLocationRecord(NSData *data);

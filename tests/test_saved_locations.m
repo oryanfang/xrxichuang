@@ -54,6 +54,12 @@ void test_saved_locations(void) {
     XRXAppendField(bad, @"Nowhere");
     XRXExpect(XRXParseSavedLocations(bad).count == 0, "坏坐标跳过");
 
+    XRXExpect(XRXHasLocationRecord(bad), "有记录但读不懂，算格式变了");
+    NSMutableData *empty = [NSMutableData dataWithBytes:"crdt\x05\x00\x00\x00\x0a\x9a\x03" length:11];
+    XRXAppendField(empty, @"savedLocations");
+    XRXExpect(XRXParseSavedLocations(empty).count == 0 && !XRXHasLocationRecord(empty), "空收藏不算格式问题");
+    XRXExpect(!XRXHasLocationRecord([NSData data]), "空文件不崩");
+
     // 截断：名字的长度超出文件末尾
     NSMutableData *cut = [NSMutableData data];
     XRXAppendField(cut, @"LocationID:10.0:20.0");

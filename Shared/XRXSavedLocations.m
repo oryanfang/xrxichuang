@@ -84,3 +84,7 @@ NSArray<XRXSavedLocation *> *XRXParseSavedLocations(NSData *data) {
     }
     return result;
 }
+
+BOOL XRXHasLocationRecord(NSData *data) {
+    return [data rangeOfData:[@"LocationID:" dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0, data.length)].location != NSNotFound;
+}

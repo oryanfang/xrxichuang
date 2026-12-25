@@ -41,7 +41,7 @@ For **roothide** jailbreaks. Made for iOS 17 and **only tested on iOS 17.3.1 (iP
 ## Privacy
 
 Nothing is collected, and there is no server of its own.
-- You pick a city from the ones saved in the system Weather app. Location services are not used.
+- You pick a city saved in the system Weather app, or tap Use My Current Location. It locates you once, only when you tap. The coordinates are rounded to about 1 km and kept on the phone; the rounded coordinates are sent to Apple to look up the place name. If you never tap it, location is not used, and it is never used in the background.
 - Weather comes from Apple's weather service on the device, which receives the coordinates of the chosen city. If the time zone is missing, it is looked up through Apple as well.
 - GitHub is contacted only when you tap Check for updates.
 - Copy diagnostic info includes the version, model and settings, not your city.

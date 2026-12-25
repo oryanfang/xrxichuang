@@ -1,6 +1,6 @@
 Package: com.xyrith.xrxichuang
 Name: 西窗
-Version: 1.0
+Version: 1.0.1
 Architecture: iphoneos-arm64e
 Description: Weather, sunlight and moonlight on your home screen. Only tested on iOS 17.3.1; requires a roothide jailbreak.
 Maintainer: xyrith
