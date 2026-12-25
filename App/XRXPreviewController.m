@@ -88,22 +88,23 @@ static UIImage *XRXAppIcon(NSString *bundleID) {
 // 从 App 的 Assets.car 里按外观取 1024px 图标：appearance 传 UIAppearanceDark（深色）、ISAppearanceTintable（着色），nil = 普通版。
 // iconImageWithName…appearanceName: 在 iOS 17 上不认深色（实测深色一律取不到）；
 // imagesWithName: 会列出同名的所有图（每张带 appearance），从里面挑外观对得上、最大的一张
-static CGImageRef XRXCatalogIcon(id catalog, NSString *assetName, NSString *appearance) {
+// 用 id 交出去：图归资源对象所有，函数一返回资源对象可能就没了，裸指针会变成废的
+static id XRXCatalogIcon(id catalog, NSString *assetName, NSString *appearance) {
     if (!appearance) {
         SEL sel = NSSelectorFromString(@"iconImageWithName:scaleFactor:deviceIdiom:deviceSubtype:displayGamut:layoutDirection:sizeClassHorizontal:sizeClassVertical:desiredSize:appearanceName:");
-        if (![catalog respondsToSelector:sel]) return NULL;
-        id named = ((id (*)(id, SEL, id, double, long, unsigned long, long, long, long, long, CGSize, id))objc_msgSend)(
+        if (![catalog respondsToSelector:sel]) return nil;
+        __attribute__((objc_precise_lifetime)) id named = ((id (*)(id, SEL, id, double, long, unsigned long, long, long, long, long, CGSize, id))objc_msgSend)(
             catalog, sel, assetName, 1.0, 1 /* phone */, 0, 0, 0, 0, 0, CGSizeMake(1024, 1024), nil);
-        return [named respondsToSelector:@selector(image)] ? ((CGImageRef (*)(id, SEL))objc_msgSend)(named, @selector(image)) : NULL;
+        return [named respondsToSelector:@selector(image)] ? (__bridge id)((CGImageRef (*)(id, SEL))objc_msgSend)(named, @selector(image)) : nil;
     }
     SEL all = NSSelectorFromString(@"imagesWithName:");
-    if (![catalog respondsToSelector:all]) return NULL;
-    CGImageRef best = NULL;
+    if (![catalog respondsToSelector:all]) return nil;
+    id best = nil;
     for (id named in ((NSArray *(*)(id, SEL, id))objc_msgSend)(catalog, all, assetName)) {
         if (![named respondsToSelector:NSSelectorFromString(@"appearance")] || ![named respondsToSelector:@selector(image)]) continue;
         if (![[named valueForKey:@"appearance"] isEqual:appearance]) continue;
         CGImageRef cg = ((CGImageRef (*)(id, SEL))objc_msgSend)(named, @selector(image));
-        if (cg && (!best || CGImageGetWidth(cg) > CGImageGetWidth(best))) best = cg;
+        if (cg && (!best || CGImageGetWidth(cg) > CGImageGetWidth((__bridge CGImageRef)best))) best = (__bridge id)cg;
     }
     return best;
 }
@@ -144,8 +145,11 @@ static id XRXIconCatalog(NSString *bundleID, NSString **assetName) {
 static UIImage *XRXAppIconDark(NSString *bundleID) {
     NSString *assetName = nil;
     id catalog = XRXIconCatalog(bundleID, &assetName);
-    CGImageRef dark = XRXCatalogIcon(catalog, assetName, @"UIAppearanceDark");
-    if (!dark || XRXSameImage(dark, XRXCatalogIcon(catalog, assetName, nil))) return nil;
+    // 下面用的是裸指针，这两张图要留到函数结束
+    __attribute__((objc_precise_lifetime)) id darkImage = XRXCatalogIcon(catalog, assetName, @"UIAppearanceDark");
+    __attribute__((objc_precise_lifetime)) id plain = XRXCatalogIcon(catalog, assetName, nil);
+    CGImageRef dark = (__bridge CGImageRef)darkImage;
+    if (!dark || XRXSameImage(dark, (__bridge CGImageRef)plain)) return nil;
     // 重新画成标准 RGBA：有的深色图（ChatGPT、GitHub，纯黑白）CoreUI 交出来是 16 位灰度，直接显示成一条条竖纹。
     // 深色图标很多是透明底（QQ、WhatsApp、支付宝），iOS 18 由系统在底下垫一层深色渐变；这里也先铺一层
     size_t w = CGImageGetWidth(dark), h = CGImageGetHeight(dark);

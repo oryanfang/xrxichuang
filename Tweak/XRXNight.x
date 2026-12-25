@@ -96,18 +96,27 @@ static __weak UIView *gIconContent;  // SBHomeScreenView 里的 SBIconContentVie
 
 static NSHashTable<UIView *> *gZoomIcons;  // 见过的 SBFluidSwitcherIconOverlayView（弱引用）
 
+static NSString *const kZoomFilter = @"xrxDim";
+
 static void XRXDimZoomIcon(UIView *overlay) {
+    // 只换自己那一个，别的插件挂的滤镜原样留着
+    NSArray *before = overlay.layer.filters;
+    NSMutableArray *filters = [NSMutableArray array];
+    for (id f in before) if (![f respondsToSelector:@selector(name)] || ![[f valueForKey:@"name"] isEqual:kZoomFilter]) [filters addObject:f];
     float k = 1 - (float)gDim;
     if (k >= 0.999f) {
-        if (overlay.layer.filters.count) overlay.layer.filters = nil;
+        if (filters.count != before.count) overlay.layer.filters = filters.count ? filters : nil;
         return;
     }
     // 乘一个灰色：RGB × k，透明度不变
     CAFilter *filter = [objc_getClass("CAFilter") filterWithType:@"multiplyColor"];
     [filter setValue:(id)[UIColor colorWithWhite:k alpha:1].CGColor forKey:@"inputColor"];
+    if (!filter) return;
+    [filter setValue:kZoomFilter forKey:@"name"];
+    [filters addObject:filter];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    overlay.layer.filters = @[ filter ];
+    overlay.layer.filters = filters;
     [CATransaction commit];
     XRXDebugLog(@"[Night] 缩放图标 %p 挂滤镜 k=%.2f filter=%@ → filters=%lu", overlay, k, filter, (unsigned long)overlay.layer.filters.count);
 }

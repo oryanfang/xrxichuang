@@ -1,4 +1,4 @@
-// 雨后水珠的 Metal 画法：大珠（XRXDropSim）+ 细水珠，每颗都折射一张「壁纸 + 图标」的快照，珠子以外透明。
+// 雨后水珠的 Metal 画法：大珠（XRXDropSim）+ 细水珠，每颗都折射「壁纸 + 图标」的快照，珠子以外透明。
 // 不依赖 UIKit，Mac 上也能编译，用来离线出图和 v10 对照（tools/dropsim/render.m）
 #pragma once
 #import <Foundation/Foundation.h>
@@ -16,8 +16,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL fading;   // 新旧快照正在交替
 // size 是 pt，scale 是画布每 pt 几个像素。shader 传 nil 用自带的；编译不过返回 nil。编译要几十毫秒，可以放后台线程
 - (nullable instancetype)initWithSize:(CGSize)size scale:(double)scale shader:(nullable NSString *)source error:(NSError **)error;
-// 换折射用的快照（壁纸 + 图标，不能带水珠）。已经有一张时用 0.25 秒换过去
+// 折射用的壁纸，翻页时不动。已经有一张时用 0.25 秒换过去
 - (void)setScene:(CGImageRef)image;
+// 第几页的图标（透明底，不能带水珠）。头一次给的页淡入，再给就直接换
+- (void)setIcons:(CGImageRef)image page:(NSInteger)page;
+@property (nonatomic) double position;   // 桌面翻到第几页，翻的过程中是小数；水珠里的图标跟着走
+@property (nonatomic) double fixedTop;   // 从这个高度（pt）往下是 Dock 和页码，不跟着翻
 // 重新撒细水珠
 - (void)resetFine:(int)count seed:(uint32_t)seed;
 // 在细水珠上擦掉一个圆，下次画时生效

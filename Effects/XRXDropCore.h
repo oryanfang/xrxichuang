@@ -11,7 +11,7 @@ typedef struct {
     BOOL (*show)(UIView *home, UIView *content, int tier);
     // 看不见时藏起来，不画也不算；回来时把这段时间的变干补上
     void (*hide)(void);
-    // 翻页中 YES，停下 NO：停下后重取快照，水珠里的图标跟着换成新的一页
+    // 翻页中 YES，停下 NO。水珠里的图标跟着手翻；没取过的页停稳后取快照，淡入
     void (*scrolling)(BOOL on);
     // 手指擦：phase 0 按下、1 移动、2 抬起或取消；point 是 home 坐标
     void (*wipe)(CGPoint point, int phase);

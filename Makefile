@@ -9,6 +9,10 @@ export ARCHS = arm64 arm64e
 INSTALL_TARGET_PROCESSES = SpringBoard
 
 include $(THEOS)/makefiles/common.mk
+# 调试版也开优化，和正式版编得一样；Theos 默认 -O0 会让对象多活一会儿，把提前释放的问题盖住
+DEBUG.CFLAGS = -DDEBUG -Os
+DEBUG.SWIFTFLAGS = -DDEBUG -O -incremental
+DEBUG.LDFLAGS = -Os
 
 TWEAK_NAME = xrxichuang
 xrxichuang_FILES = $(filter-out Tweak/Probe%,$(wildcard Tweak/*.x Tweak/*.m)) Tweak/XRXWeatherKit.swift $(wildcard Shared/*.m) $(wildcard Effects/*.m)

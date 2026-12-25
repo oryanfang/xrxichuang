@@ -9,13 +9,13 @@
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 
 typedef struct { float x, y, hw, hh, depth, kind; } XRXSprite;   // pt；kind 0 大珠，1 细水珠，2 橡皮
-typedef struct { float w, h, scale, mix, dry, pad[3]; } XRXFrameInfo;
+typedef struct { float w, h, scale, mix, dry, turn, fixedTop, showA, showB, pad[3]; } XRXFrameInfo;   // turn：翻到两页之间的几分之几
 
 static NSString *const kShader = @""
 "#include <metal_stdlib>\n"
 "using namespace metal;\n"
 "struct Sprite { float x, y, hw, hh, depth, kind; };\n"
-"struct Info { float w, h, scale, mixv, dry; float pad[3]; };\n"
+"struct Info { float w, h, scale, mixv, dry, turn, fixedTop, showA, showB; float pad[3]; };\n"
 "struct V { float4 pos [[position]]; float2 uv; float depth [[flat]]; };\n"
 "\n"
 "// ---- 可调 ----\n"
@@ -52,16 +52,26 @@ static NSString *const kShader = @""
 "    float2 q = float2((vid << 1) & 2, vid & 2);\n"
 "    V o; o.pos = float4(q.x * 2 - 1, 1 - q.y * 2, 0, 1); o.uv = q; o.depth = 0; return o;\n"
 "}\n"
-"fragment float4 composeF(V i [[stage_in]], constant Info &f [[buffer(1)]], texture2d<float> big [[texture(0)]], texture2d<float> fine [[texture(1)]],\n"
-"                         texture2d<float> now [[texture(2)]], texture2d<float> was [[texture(3)]]) {\n"
-"    constexpr sampler near(filter::nearest), fold(filter::linear, mip_filter::linear, address::mirrored_repeat);\n"
+"// 水珠里映的景：壁纸不动，图标跟着翻页走（a 左边一页，b 右边一页），Dock 和页码不动\n"
+"struct Scene { texture2d<float> now [[texture(2)]], was [[texture(3)]], a [[texture(4)]], b [[texture(5)]], fixed [[texture(6)]]; };\n"
+"float3 look(Scene s, constant Info &f, float2 uv) {\n"
+"    constexpr sampler near(filter::linear, address::clamp_to_edge);\n"
+"    uv = 1 - abs(fract(uv * 0.5) * 2 - 1);   // 出了屏幕就对折回来\n"
+"    float3 back = mix(s.was.sample(near, uv, level(0)).rgb, s.now.sample(near, uv, level(0)).rgb, f.mixv);\n"
+"    float x = uv.x + f.turn;\n"
+"    float4 icon = uv.y >= f.fixedTop ? s.fixed.sample(near, uv, level(0))\n"
+"                : x < 1 ? s.a.sample(near, float2(x, uv.y), level(0)) * f.showA : s.b.sample(near, float2(x - 1, uv.y), level(0)) * f.showB;\n"
+"    return back * (1 - icon.a) + icon.rgb;\n"
+"}\n"
+"fragment float4 composeF(V i [[stage_in]], constant Info &f [[buffer(1)]], texture2d<float> big [[texture(0)]], texture2d<float> fine [[texture(1)]], Scene s) {\n"
+"    constexpr sampler near(filter::nearest);\n"
 "    float4 out = float4(0);\n"
 "    float4 d = fine.sample(near, i.uv);\n"
 "    float m = smoothstep(kFineEdge.x + 0.03 * f.dry, kFineEdge.y + 0.01 * f.dry, d.a) * (1 - f.dry * f.dry * f.dry);\n"
 "    if (m > 0) {\n"
 "        float2 c = float2(d.r - 0.5, 0.5 - d.g);\n"
 "        float2 uv = i.uv - c * kFineReach;\n"
-"        float3 col = mix(was.sample(fold, uv, level(0)).rgb, now.sample(fold, uv, level(0)).rgb, f.mixv);\n"
+"        float3 col = look(s, f, uv);\n"
 "        float lam = saturate(dot(normalize(float3(-1, -1, 2)), normalize(float3(c * 2, 1))));\n"
 "        col = saturate(col + (lam - kFineShade) * kFineLight);\n"
 "        out = float4(col * m, m);\n"
@@ -72,7 +82,7 @@ static NSString *const kShader = @""
 "        float3 k = b.rgb / b.a;\n"
 "        float2 r = (k.rg - 0.5) * 2;\n"
 "        float2 uv = i.uv + r * mix(kNear, kFar, k.b) / float2(f.w, f.h);\n"
-"        float3 col = mix(was.sample(fold, uv, level(1)).rgb, now.sample(fold, uv, level(1)).rgb, f.mixv) * kBright;\n"
+"        float3 col = look(s, f, uv) * kBright;\n"
 "        float3 n = normalize(float3(r * 1.4, 1)), l = normalize(float3(-0.35, -0.55, 1));\n"
 "        col = saturate(col + kSpec * pow(max(reflect(-l, n).z, 0.0), 48.0));\n"
 "        out = float4(col * a, a) + out * (1 - a);\n"
@@ -118,6 +128,9 @@ static void XRXSprites(id<MTLRenderCommandEncoder> e, id<MTLDevice> device, id<M
     CGSize _size;
     double _scale;
     CFTimeInterval _swapped;
+    NSMutableDictionary<NSNumber *, id<MTLTexture>> *_icons;          // 每页图标
+    NSMutableDictionary<NSNumber *, NSNumber *> *_iconsAt;            // 头一次有这页的时刻，从那时淡入
+    id<MTLTexture> _fixed, _none;
 }
 
 - (id<MTLRenderPipelineState>)pipe:(id<MTLLibrary>)lib v:(NSString *)v f:(NSString *)f blend:(int)blend error:(NSError **)error {
@@ -167,13 +180,25 @@ static void XRXSprites(id<MTLRenderCommandEncoder> e, id<MTLDevice> device, id<M
     _bigMap = [self mapWidth:w height:h];
     _fineMap = [self mapWidth:w height:h];
     if (!_big || !_fine || !_erase || !_compose || !_wipe || !_fog || !_bigMap || !_fineMap) return nil;
+    _icons = [NSMutableDictionary dictionary];
+    _iconsAt = [NSMutableDictionary dictionary];
+    _fixedTop = size.height;
+    _none = [_device newTextureWithDescriptor:[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:1 height:1 mipmapped:NO]];
+    [_none replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:(uint8_t[4]){ 0 } bytesPerRow:4];
     _erasers = [NSMutableData data];
     _wipes = [NSMutableData data];
     return self;
 }
 
 - (BOOL)hasScene { return _now != nil; }
-- (BOOL)fading { return CACurrentMediaTime() - _swapped < 0.3; }
+static double XRXEase(double seconds) { double k = fmax(0, fmin(1, seconds / 0.25)); return k * k * (3 - 2 * k); }
+- (double)shownPage:(NSInteger)page { return XRXEase(CACurrentMediaTime() - _iconsAt[@(page)].doubleValue); }
+- (BOOL)fading {
+    double now = CACurrentMediaTime();
+    if (now - _swapped < 0.3) return YES;
+    for (NSNumber *at in _iconsAt.allValues) if (now - at.doubleValue < 0.3) return YES;
+    return NO;
+}
 
 - (id<MTLTexture>)textureFrom:(CGImageRef)image {
     size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
@@ -183,15 +208,10 @@ static void XRXSprites(id<MTLRenderCommandEncoder> e, id<MTLDevice> device, id<M
     CGColorSpaceRelease(space);
     CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
     CGContextRelease(c);
-    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:YES];
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];
     d.usage = MTLTextureUsageShaderRead;
     id<MTLTexture> t = [_device newTextureWithDescriptor:d];
     [t replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:px.bytes bytesPerRow:w * 4];
-    id<MTLCommandBuffer> cb = [_queue commandBuffer];
-    id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
-    [b generateMipmapsForTexture:t];
-    [b endEncoding];
-    [cb commit];
     return t;
 }
 
@@ -250,6 +270,11 @@ static void XRXSprites(id<MTLRenderCommandEncoder> e, id<MTLDevice> device, id<M
     _now = t;
 }
 
+- (void)setIcons:(CGImageRef)image page:(NSInteger)page {
+    if (!_icons[@(page)]) _iconsAt[@(page)] = @(_icons.count ? CACurrentMediaTime() : 0);   // 第一页跟着整块画布一起淡入
+    _icons[@(page)] = _fixed = [self textureFrom:image];
+}
+
 - (void)resetFine:(int)count seed:(uint32_t)seed {
     _fineSprites = [NSMutableData dataWithLength:MAX(1, count) * sizeof(XRXSprite)];
     XRXSprite *s = _fineSprites.mutableBytes;
@@ -283,8 +308,9 @@ static void XRXSprites(id<MTLRenderCommandEncoder> e, id<MTLDevice> device, id<M
 - (id<MTLCommandBuffer>)renderSim:(const XRXSim *)sim to:(id<MTLTexture>)target present:(id<MTLDrawable>)drawable {
     if (!_now) return nil;
     id<MTLCommandBuffer> cb = [_queue commandBuffer];
-    double k = fmin(1, (CACurrentMediaTime() - _swapped) / 0.25);
-    XRXFrameInfo info = { _size.width, _size.height, _scale, k * k * (3 - 2 * k), XRXSimDryness(sim) };
+    NSInteger page = (NSInteger)floor(_position + 1e-3);
+    XRXFrameInfo info = { _size.width, _size.height, _scale, XRXEase(CACurrentMediaTime() - _swapped), XRXSimDryness(sim),
+                          fmax(0, _position - page), _fixedTop / _size.height, [self shownPage:page], [self shownPage:page + 1] };
     if (_fineSprites || _erasers.length) {
         id<MTLRenderCommandEncoder> e = [self pass:cb to:_fineMap load:_fineSprites ? MTLLoadActionClear : MTLLoadActionLoad info:&info];
         XRXSprites(e, _device, _fine, _fineSprites);
@@ -310,6 +336,9 @@ static void XRXSprites(id<MTLRenderCommandEncoder> e, id<MTLDevice> device, id<M
     [e setFragmentTexture:_fineMap atIndex:1];
     [e setFragmentTexture:_now atIndex:2];
     [e setFragmentTexture:_was atIndex:3];
+    [e setFragmentTexture:_icons[@(page)] ?: _none atIndex:4];
+    [e setFragmentTexture:_icons[@(page + 1)] ?: _none atIndex:5];
+    [e setFragmentTexture:_fixed ?: _none atIndex:6];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [e endEncoding];
     if (drawable) [cb presentDrawable:drawable];

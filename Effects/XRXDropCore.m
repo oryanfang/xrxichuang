@@ -42,8 +42,9 @@ static BOOL gCatching;
 static BOOL gBlocked, gDirty, gScrolling;
 static CFTimeInterval gLast, gHiddenAt, gOwed;
 static int gSceneToken;
-static NSMutableDictionary<NSNumber *, UIImage *> *gPages;   // 每页图标的快照，翻回来直接用；离开过桌面就重取
-static UIImage *gWall;   // 壁纸的快照：翻页时壁纸不变，留着；离开过桌面就重取
+static NSMutableSet<NSNumber *> *gPages;   // 这次看桌面取过图标的页，翻回来不重取；离开过桌面就重取，取到之前先用旧的
+static BOOL gWallFresh;   // 壁纸也一样
+static double gGlow;      // 取壁纸时暖光有多亮
 static int gFrames;
 static CFTimeInterval gStatAt, gCost;
 
@@ -65,41 +66,96 @@ static UIScrollView *XRXPager(UIView *v, int depth) {
     return nil;
 }
 
-// 折射用的快照：壁纸窗口和图标层各画一次叠起来。水珠自己不在这两层里，不会映出自己
+static UIView *XRXFindClass(UIView *v, Class c, int depth) {
+    if (!c || [v isKindOfClass:c]) return c ? v : nil;
+    if (depth > 0) for (UIView *s in v.subviews) { UIView *f = XRXFindClass(s, c, depth - 1); if (f) return f; }
+    return nil;
+}
+
+// 桌面翻到第几页，翻的过程中是小数
+static double XRXPagePosition(BOOL *held) {
+    static __weak UIScrollView *pager;
+    if (!pager.window || ![pager isDescendantOfView:gHome]) pager = gHome ? XRXPager(gHome, 6) : nil;
+    if (held) *held = pager.tracking;
+    double w = pager.bounds.size.width;
+    return w > 0 ? pager.contentOffset.x / w : 0;
+}
+
+// 翻页时不动的那一截（Dock、页码）从哪里开始
+static double XRXFixedTop(void) {
+    double top = gHome.bounds.size.height;
+    for (NSString *name in @[ @"SBDockView", @"SBFolderScrollAccessoryView" ]) {
+        UIView *v = XRXFindClass(gContent, NSClassFromString(name), 8);
+        double y = v ? CGRectGetMinY([v convertRect:v.bounds toView:gHome]) : 0;
+        if (y > gHome.bounds.size.height / 2) top = fmin(top, y);
+    }
+    return top;
+}
+
+// 垫在图标下面的暖光（XRXNight 的炉火）。它不在壁纸里，漏掉的话水珠映的颜色和背后对不上
+static CALayer *XRXGlow(void) {
+    for (CALayer *l in gHome.layer.sublayers)
+        if (l != gLayer && l != gFog && l.contents && [[l.compositingFilter description] containsString:@"screen"]) return l;
+    return nil;
+}
+
+// 折射用的快照：壁纸窗口和图标层分开取，水珠自己不在这两层里，不会映出自己。
+// 图标一页一张，翻页时水珠里的图标才能跟着手走；停在两页之间时不取
 static BOOL XRXTakeScene(void) {
     UIView *home = gHome, *content = gContent;
     UIView *wall = home ? XRXWallpaperView(home) : nil;
-    if (!wall || !content.window || content.hidden || !gRender) return NO;
+    double position = XRXPagePosition(NULL);
+    NSInteger page = lround(position);
+    if (!wall || !content.window || content.hidden || !gRender || fabs(position - page) > 0.002) return NO;
+    // 进出 App 时图标层整个在缩放，这时取的图是歪的，下次回来会先露出来
+    CGRect at = [content convertRect:content.bounds toView:home];
+    if (fabs(at.size.width - home.bounds.size.width) > 1 || fabs(at.origin.x) > 1) return NO;
+    BOOL needWall = !gWallFresh, needIcons = ![gPages containsObject:@(page)];
+    if (!needWall && !needIcons) return YES;
     CFTimeInterval t = CACurrentMediaTime();
-    CGSize size = home.bounds.size;
-    // 两层要分开画：drawViewHierarchyInRect 会连透明的地方一起写，直接叠着画图标层会把壁纸盖成黑的
-    CGRect full = { CGPointZero, size };
-    // 壁纸和图标按一半大小取：大水珠取景本来就只用到一半，细水珠小得看不出，时间从 20～45 毫秒降到 5 毫秒上下
-    CGRect half = CGRectMake(0, 0, size.width / 2, size.height / 2);
-    UIImage *(^draw)(CGSize, BOOL, void (^)(void)) = ^(CGSize size, BOOL opaque, void (^body)(void)) {
+    // 按一半大小取：大水珠取景用不到更细的，细水珠小得看不出，时间从 20～45 毫秒降到 10 毫秒上下
+    CGRect half = CGRectMake(0, 0, home.bounds.size.width / 2, home.bounds.size.height / 2);
+    UIImage *(^draw)(UIView *, BOOL) = ^(UIView *view, BOOL opaque) {
         UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
         f.scale = 1;
         f.opaque = opaque;
         f.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
-        return [[[UIGraphicsImageRenderer alloc] initWithSize:size format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) { body(); }];
+        return [[[UIGraphicsImageRenderer alloc] initWithSize:half.size format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+            [view drawViewHierarchyInRect:half afterScreenUpdates:NO];
+        }];
     };
-    if (!gWall) {
-        gWall = draw(half.size, YES, ^{ [wall drawViewHierarchyInRect:half afterScreenUpdates:NO]; });
-        if (gFog && gWall.CGImage) { [gRender setWall:gWall.CGImage]; gFogDirty = YES; }
+    if (needWall) {
+        UIImage *back = draw(wall, YES);
+        if (!back.CGImage) return NO;
+        UIImage *lit = back;
+        CALayer *glow = XRXGlow();
+        gGlow = glow.opacity;
+        if (gGlow > 0) {
+            UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
+            f.scale = 1;
+            f.opaque = YES;
+            f.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+            CGRect at = CGRectApplyAffineTransform(glow.frame, CGAffineTransformMakeScale(0.5, 0.5));
+            lit = [[[UIGraphicsImageRenderer alloc] initWithSize:half.size format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+                [back drawInRect:half];
+                [[UIImage imageWithCGImage:(__bridge CGImageRef)glow.contents] drawInRect:at blendMode:kCGBlendModeScreen alpha:gGlow];
+            }];
+        }
+        [gRender setScene:lit.CGImage];
+        if (gFog) { [gRender setWall:back.CGImage]; gFogDirty = YES; }
+        gWallFresh = YES;
     }
-    UIImage *back = gWall;
     CFTimeInterval t1 = CACurrentMediaTime();
-    NSNumber *page = @(lround(XRXPager(home, 6).contentOffset.x));
-    if (!gPages) gPages = [NSMutableDictionary dictionary];
-    UIImage *front = gPages[page];
-    if (!front) front = gPages[page] = draw(half.size, NO, ^{ [content drawViewHierarchyInRect:half afterScreenUpdates:NO]; });
-    CFTimeInterval t2 = CACurrentMediaTime();
-    UIImage *image = draw(size, YES, ^{ [back drawInRect:full]; [front drawInRect:full]; });
-    if (!image.CGImage) return NO;
-    CFTimeInterval t3 = CACurrentMediaTime();
-    [gRender setScene:image.CGImage];
+    if (needIcons) {
+        UIImage *front = draw(content, NO);
+        if (!front.CGImage) return NO;
+        [gRender setIcons:front.CGImage page:page];
+        gRender.fixedTop = XRXFixedTop();
+        if (!gPages) gPages = [NSMutableSet set];
+        [gPages addObject:@(page)];
+    }
     gDirty = YES;
-    XRXD(@"取快照 %.0f 毫秒：壁纸 %.0f，图标 %.0f，合成 %.0f，上传 %.0f", (CACurrentMediaTime() - t) * 1000, (t1 - t) * 1000, (t2 - t1) * 1000, (t3 - t2) * 1000, (CACurrentMediaTime() - t3) * 1000);
+    XRXD(@"取快照：壁纸 %.0f 毫秒，第 %ld 页图标 %.0f 毫秒，%.0f 以下不跟着翻，暖光 %.2f", (t1 - t) * 1000, (long)page, (CACurrentMediaTime() - t1) * 1000, gRender.fixedTop, gGlow);
     return YES;
 }
 
@@ -107,7 +163,7 @@ static BOOL XRXTakeScene(void) {
 static void XRXSceneSoon(double delay) {
     int token = ++gSceneToken;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (token == gSceneToken && !gScrolling && gLayer && !gLayer.hidden) XRXTakeScene();
+        if (token == gSceneToken && !gScrolling && gLayer && !gLayer.hidden && !XRXTakeScene()) XRXSceneSoon(0.3);   // 还没落定，过会儿再来
     });
 }
 
@@ -128,11 +184,6 @@ static void XRXAppear(void) {
 }
 
 // 下划搜索露出来多少（0～1）。系统自己的进度，跟手
-static UIView *XRXFindClass(UIView *v, Class c, int depth) {
-    if (!c || [v isKindOfClass:c]) return c ? v : nil;
-    if (depth > 0) for (UIView *s in v.subviews) { UIView *f = XRXFindClass(s, c, depth - 1); if (f) return f; }
-    return nil;
-}
 static double XRXSearchShown(void) {
     static __weak UIView *root;
     if (!root.window) root = XRXFindClass(gHome, objc_getClass("SBRootFolderView"), 8);
@@ -156,12 +207,13 @@ static int XRXDropFPS(void) {
     return fps <= 30 ? 30 : fps >= 120 ? 120 : 60;
 }
 
-// 有水珠在动就稳定跑用户选的帧数；全停着，或者翻页、下划搜索时（停住不画，把 GPU 让给系统动画）只留 20。
+// 有水珠在动就稳定跑用户选的帧数；全停着，或者下划搜索时（停住不画，把 GPU 让给系统动画）只留 20。
+// 翻页时至少 60，水珠里的图标才跟得上手。
 // 试过按快慢在 30 / 60 之间切：来回跳看着一顿一顿的
-static void XRXPace(BOOL moving) {
+static void XRXPace(BOOL moving, BOOL paging) {
     static int last;
     static __weak CADisplayLink *link;
-    int fps = moving ? XRXDropFPS() : 20;
+    int fps = paging ? MAX(60, XRXDropFPS()) : moving ? XRXDropFPS() : 20;
     if (fps == last && link == gLink) return;
     last = fps;
     link = gLink;
@@ -224,7 +276,12 @@ static void XRXTick(CFTimeInterval now) {
     if (!gLayer || gLayer.hidden || gCatching) { gLast = now; return; }
     double search = XRXSearchShown();
     XRXSearchFade(search);
-    if (gScrolling || search > 0.001) { gLast = now; XRXPace(NO); return; }
+    if (search > 0.001) { gLast = now; XRXPace(NO, NO); return; }
+    BOOL held;
+    double position = XRXPagePosition(&held);
+    static CFTimeInterval turnedAt;
+    if (fabs(position - gRender.position) > 1e-4) { gRender.position = position; gDirty = YES; turnedAt = now; }
+    else if (gScrolling && !held && now - turnedAt > 0.05) XRXTakeScene();   // 停稳就取，不等去抖；取过的页直接返回
     CFTimeInterval begin = CACurrentMediaTime();
     gOwed = fmin(gOwed + (gLast ? now - gLast : 0), 0.1);
     gLast = now;
@@ -237,7 +294,7 @@ static void XRXTick(CFTimeInterval now) {
     gRender.ahead = gOwed * 60;
     static CFTimeInterval movedAt;
     if (active || gRender.fading) movedAt = now;
-    XRXPace(now - movedAt < 1);   // 停下满 1 秒才降，免得来回切
+    XRXPace(now - movedAt < 1, gScrolling);   // 停下满 1 秒才降，免得来回切
     // 都停着时每 2 秒画一次就够看出变干
     if (gRender.hasScene && (gDirty || gRender.fading || active || now - gDrawnAt > 2)) XRXDraw();
     static CFTimeInterval fogAt;
@@ -269,7 +326,7 @@ static void XRXRun(BOOL on) {
     if (!gTicker) gTicker = [XRXDropTicker new];
     gLast = gOwed = gStatAt = 0;
     gLink = [CADisplayLink displayLinkWithTarget:gTicker selector:@selector(tick:)];
-    XRXPace(YES);
+    XRXPace(YES, NO);
     [gLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
@@ -290,7 +347,7 @@ static void XRXRemove(void) {
     }
     gLayer = gFog = nil;
     gRender = nil;
-    gWall = nil;
+    gWallFresh = NO;
     gPages = nil;
     gTier = 0;
     XRXD(@"拆掉");
@@ -304,7 +361,7 @@ static void XRXHide(void) {
     gLayer.hidden = gFog.hidden = YES;
     [CATransaction commit];
     gHiddenAt = CACurrentMediaTime();
-    gWall = nil;
+    gWallFresh = NO;
     gPages = nil;
 }
 
@@ -353,7 +410,10 @@ static BOOL XRXShow(UIView *home, UIView *content, int tier) {
     double stay = XRXDropStay();
     if (gLayer && gHome == home && gTier == tier && gStay == stay && gLayer.superlayer == home.layer) {
         gContent = content;
-        if (!gLayer.hidden) return YES;
+        if (!gLayer.hidden) {
+            if (gWallFresh && fabs(XRXGlow().opacity - gGlow) > 0.03) { gWallFresh = NO; XRXSceneSoon(1.2); }   // 暖光亮了或灭了，等它变完再取
+            return YES;
+        }
         XRXCatchUp(CACurrentMediaTime() - gHiddenAt);
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -401,8 +461,7 @@ static BOOL XRXShow(UIView *home, UIView *content, int tier) {
 static void XRXScrolling(BOOL on) {
     if (gScrolling == on) return;
     gScrolling = on;
-    if (!on) XRXSceneSoon(0.05);
-
+    if (on) XRXPace(YES, YES); else XRXSceneSoon(0.05);
 }
 
 static void XRXStartAt(double elapsed) { gStartAt = fmax(0, elapsed); }

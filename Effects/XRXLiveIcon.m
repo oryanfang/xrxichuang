@@ -71,7 +71,7 @@ static CGImageRef XRXDraw(XRXLiveIconLook k, BOOL dark, size_t n) CF_RETURNS_RET
     return image;
 }
 
-CGImageRef XRXLiveIconImage(XRXLiveIconLook k, BOOL dark, size_t pixels) {
+id XRXLiveIconImage(XRXLiveIconLook k, BOOL dark, size_t pixels) {
     static NSCache<NSString *, id> *cache;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ cache = [NSCache new]; cache.countLimit = 6; });
@@ -83,7 +83,7 @@ CGImageRef XRXLiveIconImage(XRXLiveIconLook k, BOOL dark, size_t pixels) {
         image = CFBridgingRelease(XRXDraw(k, dark, pixels));
         if (image) [cache setObject:image forKey:key];
     }
-    return (__bridge CGImageRef)image;
+    return image;
 }
 
 BOOL XRXLiveIconAttached(id owner) {
@@ -168,7 +168,7 @@ void XRXLiveIconApply(id owner, UIView *image, XRXLiveIconLook look, BOOL animat
     [CATransaction setDisableActions:!animated || fresh];
     [CATransaction setAnimationDuration:duration];
     double scale = image.window.screen.scale > 0 ? image.window.screen.scale : UIScreen.mainScreen.scale;
-    id picture = (__bridge id)XRXLiveIconImage(look, dark, (size_t)lround(MIN(256, size.width * scale)));
+    id picture = XRXLiveIconImage(look, dark, (size_t)lround(MIN(256, size.width * scale)));
     CALayer *light = live.sublayers.lastObject;
     if (picture && light.contents != picture) light.contents = picture;
     [CATransaction commit];

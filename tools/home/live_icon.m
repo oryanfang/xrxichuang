@@ -9,8 +9,8 @@ int main(int argc, char **argv) { @autoreleasepool {
     for (int i = 0; i < 10; i++) {
         double t = day + q[i].h * 3600; XRXSkyPosition s = XRXSunPosition(t, lat, lon), m = XRXMoonPosition(t, lat, lon);
         XRXSky sky = { XRXShadowForLight(s, lat, 3), s.altitude, XRXShadowForLight(m, lat, 3), m.altitude, XRXMoonIlluminatedFraction(t) };
-        CGImageRef image = XRXLiveIconImage(XRXLiveIconLookFor(sky, 3, XRXDiffuseForCondition(q[i].c), q[i].c), argc > 2, 192);
-        [UIImagePNGRepresentation([UIImage imageWithCGImage:image]) writeToFile:[NSString stringWithFormat:@"%s/live-%d.png", argv[1], i] atomically:YES];
+        id picture = XRXLiveIconImage(XRXLiveIconLookFor(sky, 3, XRXDiffuseForCondition(q[i].c), q[i].c), argc > 2, 192);
+        [UIImagePNGRepresentation([UIImage imageWithCGImage:(__bridge CGImageRef)picture]) writeToFile:[NSString stringWithFormat:@"%s/live-%d.png", argv[1], i] atomically:YES];
     }
     printf("十张共 %.0f ms（含存盘）\n", (CACurrentMediaTime() - start) * 1000);
 } return 0; }

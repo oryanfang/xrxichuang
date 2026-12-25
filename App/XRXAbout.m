@@ -11,7 +11,7 @@ static NSArray<NSString *> *XRXSettingKeys(void) {
               kXRXWeatherLink, kXRXAfterRainDrops, kXRXDropStay, kXRXFingerWipe, kXRXNightDim, kXRXDimStrength, kXRXLowPowerPause, kXRXDropRate, kXRXHolidays ];
 }
 
-NSString *XRXAppVersion(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.2.2"; }
+NSString *XRXAppVersion(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.2.3"; }
 
 // 每一版的名字，发版时跟版本号一起改
 NSString *XRXVersionTitle(void) { return [NSString stringWithFormat:@"%@ %@", XRXT(@"圣诞"), XRXAppVersion()]; }
