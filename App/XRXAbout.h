@@ -3,7 +3,7 @@
 #import <Foundation/Foundation.h>
 
 NSString *XRXAppVersion(void);
-NSString *XRXVersionTitle(void);   // 「冬至 1.0」，界面上显示用
+NSString *XRXVersionTitle(void);   // 「圣诞 1.2.1」，界面上显示用
 NSURL *XRXFeedbackURL(void);
 BOOL XRXVersionNewer(NSString *latest, NSString *installed);
 // 查公开的最新版本，主线程回调。page 有值 = 有新版本；否则 message 是要告诉用户的话

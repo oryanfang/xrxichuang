@@ -2,6 +2,7 @@
 #import <Metal/Metal.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import <math.h>
+#import "XRXChristmas.h"
 #import "XRXDebug.h"
 
 enum { kLevels = 7 };
@@ -150,7 +151,7 @@ static void XRXHomography(const double wall[4][2], double out[9]) {
 
 // 遮罩先糊成一叠由清楚到虚的层，画的时候按离墙远近挑着取
 - (void)loadMask {
-    CGImageRef cg = [UIImage imageNamed:@"home-mask.png"].CGImage;
+    CGImageRef cg = [UIImage imageNamed:XRXChristmasToday() ? @"home-mask-xmas.png" : @"home-mask.png"].CGImage;   // 圣诞那三天窗台上是小圣诞树
     if (!cg || !_device) { XRXDebugLog(@"[Home] 缺窗影素材或 Metal"); return; }
     double iw = CGImageGetWidth(cg) * kMaskScale, ih = CGImageGetHeight(cg) * kMaskScale, pad = iw * kPad;
     size_t w = (size_t)lround(iw + pad * 2), h = (size_t)lround(ih + pad * 2);

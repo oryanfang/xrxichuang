@@ -31,6 +31,7 @@
 #define kXRXDropStay    @"dropStay"     // 水珠留多久：乘在各档时长上，0.5 / 1 / 2，默认 1
 #define kXRXLightning   @"lightning"    // 雷雨的闪光，默认开；给光敏的人关。恢复默认设置时不动它
 #define kXRXLanguage    @"language"     // App 的语言：没有 = 跟随系统，zh / en
+#define kXRXHolidays    @"holidays"     // 圣诞（12 月 24 日到 26 日）和元旦的装饰，默认开
 #define kXRXFingerWipe  @"fingerWipe"   // 手指划过桌面时擦掉水珠和大雨的水气，默认开
 #define kXRXDimStrength @"dimStrength"  // 夜里最暗时黑层的不透明度
 #define XRX_DIM_DEFAULT 0.35

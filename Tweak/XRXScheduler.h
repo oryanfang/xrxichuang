@@ -22,5 +22,7 @@ BOOL XRXSchedulerCovered(void);
 BOOL XRXSchedulerLowPower(void);
 // 当前的定时器间隔（秒），效果用它决定过渡动画时长；不可见时为 0
 double XRXSchedulerInterval(void);
+// 有 App 到了前台（包括从一个 App 直接切到另一个），给出它的 bundle ID；在主线程
+void XRXSchedulerAddAppObserver(void (^observer)(NSString *bundleID));
 // 可见性变了（亮屏 + 解锁 + 主屏幕 ⇄ 其他）或低电量模式变了时调用，在主线程。持续跑动画的效果（雨丝）靠它在看不见时停下
 void XRXSchedulerAddVisibilityObserver(void (^observer)(BOOL visible));

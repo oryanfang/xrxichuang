@@ -18,6 +18,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "XRXDebug.h"
+#import "XRXChristmas.h"
 #import "XRXClock.h"
 #import "XRXScheduler.h"
 #import "XRXPrefs.h"
@@ -49,6 +50,19 @@ static double gTintStrength = XRX_TINT_DEFAULT_STRENGTH;
 static double gTint;          // 此刻该有的不透明度
 static double gLightX, gLightY = -1;  // 光从哪边来（屏幕坐标的单位向量）
 static CAGradientLayer *gTintLayer;
+
+// 元旦的第一缕阳光：1 月 1 日上午第一次看到桌面时亮一下，停几秒就褪，只此一次；看久了会腻。
+// 只要太阳出来了就算，不限于刚日出那阵，起得晚的人也赶得上；阴天没有
+static const double kFirstLightIn = 2.5, kFirstLightStay = 6, kFirstLightOut = 5;
+typedef NS_ENUM(NSInteger, XRXFirstLight) { XRXFirstLightWaiting, XRXFirstLightOn, XRXFirstLightDone };
+static XRXFirstLight gFirstLight;
+static double gTintFade;      // 大于 0 时，这一次的明暗变化用这么多秒慢慢走
+
+// 圣诞那三天的炉火：天黑后从屏幕底边透上来的暖光，压在图标后面，越往上越淡。
+// 不跟 Dock 走（有人把 Dock 藏了），不动不闪。亮度按暗色层盖上之后该有的样子反推
+static const double kHearthHeight = 420, kHearthPeak = 0.34;
+static double gHearth;
+static CALayer *gHearthLayer;
 
 // 夜里最暗时黑层的不透明度：App 里的滑块（XRX_DIM_MIN～MAX）；调试版 fake-dim 文件在时以它为准
 static double gDimStrength = XRX_DIM_DEFAULT;
@@ -182,11 +196,90 @@ static void XRXApplyTint(UIView *home, BOOL snapshotted, BOOL animated) {
     [CATransaction commit];
     float target = snapshotted || gTintStyle == XRXTintNone ? 0 : (float)gTint;
     if (gTintLayer.opacity == target) return;
+    if (gTintFade > 0 && !snapshotted) {
+        // 层可能刚建好，隐式动画不会走，所以写明从哪到哪
+        CALayer *shown = gTintLayer.presentationLayer ?: gTintLayer;
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @(shown.opacity);
+        fade.toValue = @(target);
+        fade.duration = gTintFade;
+        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [gTintLayer addAnimation:fade forKey:@"xrxFirstLight"];
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        gTintLayer.opacity = target;
+        [CATransaction commit];
+        return;
+    }
     [CATransaction begin];
     [CATransaction setDisableActions:!animated || snapshotted];
     [CATransaction setAnimationDuration:1.0];
     gTintLayer.opacity = target;
     [CATransaction commit];
+}
+
+// 渐变很长、又很暗，8 位颜色会出一道道的台阶，所以自己画成带细微噪点的图，不用 CAGradientLayer
+static UIImage *XRXHearthImage(double width) {
+    const double scale = 1.5;
+    size_t w = (size_t)lround(width * scale), h = (size_t)lround(kHearthHeight * scale);
+    NSMutableData *px = [NSMutableData dataWithLength:w * h * 4];
+    uint8_t *p = px.mutableBytes;
+    uint32_t seed = 20251225;
+    for (size_t y = 0; y < h; y++) {
+        double up = (h - y) / scale, fall = exp(-pow(up / 165, 1.2)) * MIN(1, (kHearthHeight - up) / 60);
+        for (size_t x = 0; x < w; x++, p += 4) {
+            double side = ((double)x / w - .5) / .6;
+            seed = seed * 1664525u + 1013904223u;
+            double a = 255 * fall * exp(-side * side), noise = (seed >> 16) / 65536.0;
+            // 预乘过的颜色，每个通道用同一个噪点取整
+            p[0] = (uint8_t)(a * 1.00 + noise);
+            p[1] = (uint8_t)(a * 0.70 + noise);
+            p[2] = (uint8_t)(a * 0.38 + noise);
+            p[3] = (uint8_t)MIN(255, a + noise + 1);
+        }
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(px.mutableBytes, w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGImageRef cg = CGBitmapContextCreateImage(c);
+    UIImage *image = [UIImage imageWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
+    CGImageRelease(cg);
+    CGContextRelease(c);
+    CGColorSpaceRelease(space);
+    return image;
+}
+
+static void XRXApplyHearth(UIView *home, UIView *content, BOOL snapshotted, BOOL animated) {
+    if (gHearth <= 0 && !gHearthLayer) return;   // 没用到就不建层
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (!gHearthLayer) {
+        gHearthLayer = [CALayer layer];
+        gHearthLayer.opacity = 0;
+        gHearthLayer.compositingFilter = @"screenBlendMode";
+        XRXNoHitTest(gHearthLayer);
+    }
+    if (gHearthLayer.superlayer != home.layer) {
+        if (content.superview == home) [home.layer insertSublayer:gHearthLayer below:content.layer];
+        else [home.layer insertSublayer:gHearthLayer atIndex:0];
+    }
+    CGRect frame = CGRectMake(0, home.bounds.size.height - kHearthHeight, home.bounds.size.width, kHearthHeight);
+    if (!CGRectEqualToRect(gHearthLayer.frame, frame)) {
+        gHearthLayer.frame = frame;
+        gHearthLayer.contents = (__bridge id)XRXHearthImage(frame.size.width).CGImage;
+    }
+    [CATransaction commit];
+    float target = snapshotted ? 0 : (float)gHearth;
+    if (gHearthLayer.opacity != target) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:!animated || snapshotted];
+        [CATransaction setAnimationDuration:1.0];
+        gHearthLayer.opacity = target;
+        [CATransaction commit];
+    }
+    if (gHearth <= 0 && !animated) {   // 节过完了，连图一起放掉
+        [gHearthLayer removeFromSuperlayer];
+        gHearthLayer = nil;
+    }
 }
 
 static void XRXApplyDim(BOOL animated) {
@@ -211,6 +304,7 @@ static void XRXApplyDim(BOOL animated) {
     UIView *content = gIconContent;
     BOOL snapshotted = content && content.superview == home && content.hidden;
     XRXApplyTint(home, snapshotted, animated);
+    XRXApplyHearth(home, content, snapshotted, animated);
     float target = snapshotted ? 0 : (float)gDim;
     if (gDimLayer.opacity == target) return;
     [CATransaction begin];
@@ -227,6 +321,32 @@ static double XRXGoldenHour(double altitude) {
     return 1 - t * t * (3 - 2 * t);
 }
 
+static void XRXUpdateNight(BOOL animated);
+
+// 换到亮或褪，并慢慢走过去
+static void XRXTurnFirstLight(XRXFirstLight to, double seconds) {
+    gFirstLight = to;
+    gTintFade = seconds;
+    XRXUpdateNight(YES);
+    gTintFade = 0;
+    XRXDebugLog(@"[Night] 第一缕阳光 %@ 暖光=%.2f", to == XRXFirstLightOn ? @"亮" : @"褪", gTint);
+}
+
+static void XRXWaitFirstLight(void) {
+    static BOOL waiting;
+    if (waiting) return;
+    waiting = YES;
+    // 等解锁、回桌面的动画走完再亮
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        waiting = NO;
+        if (gFirstLight != XRXFirstLightWaiting || !XRXSchedulerVisible()) return;
+        XRXTurnFirstLight(XRXFirstLightOn, kFirstLightIn);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFirstLightIn + kFirstLightStay) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (gFirstLight == XRXFirstLightOn) XRXTurnFirstLight(XRXFirstLightDone, kFirstLightOut);
+        });
+    });
+}
+
 static void XRXUpdateNight(BOOL animated) {
     double lat, lon;
     XRXReadDimStrength();
@@ -236,16 +356,30 @@ static void XRXUpdateNight(BOOL animated) {
         XRXSkyPosition sun = XRXSunPosition(XRXClockNow(), lat, lon);
         gDim = XRXNightness(sun.altitude) * gDimStrength;
     }
+    gHearth = 0;
+    if (XRXChristmasToday() && XRXClockLocation(&lat, &lon))
+        gHearth = XRXNightness(XRXSunPosition(XRXClockNow(), lat, lon).altitude) * kHearthPeak / (1 - gDim);
     // 暖光：太阳在地平线上、照得进窗时才有；阴天没有直射光就没有
     gTint = 0;
-    if (XRXPrefBool(kXRXEnabled, YES) && XRXPrefBool(kXRXGoldenHour, NO) && XRXClockLocation(&lat, &lon)) {
+    BOOL golden = XRXPrefBool(kXRXGoldenHour, NO);
+    BOOL first = XRXPrefBool(kXRXHolidays, YES) && XRXClockLocation(&lat, &lon) && XRXFirstMorning(XRXClockNow(), lon);
+#if XRX_DEBUG
+    // 假时间倒回去了：当成又过了一次元旦，方便重看
+    static double lastNow;
+    if (XRXClockNow() < lastNow - 5) gFirstLight = XRXFirstLightWaiting;
+    lastNow = XRXClockNow();
+#endif
+    if (!first) gFirstLight = XRXFirstLightWaiting;
+    if (XRXPrefBool(kXRXEnabled, YES) && (golden || first) && XRXClockLocation(&lat, &lon)) {
         XRXSkyPosition sun = XRXSunPosition(XRXClockNow(), lat, lon);
         XRXShadow light = XRXShadowForLight(sun, lat, 3.0);
         XRXCondition condition = XRXPrefBool(kXRXWeatherLink, YES) ? XRXWeatherCurrent() : XRXConditionClear;
-        double direction = XRXDiffuseForCondition(condition).direction;
-        gTint = light.strength * direction * XRXGoldenHour(sun.altitude) * gTintStrength;
+        double beam = sun.altitude > 0 ? light.strength * XRXDiffuseForCondition(condition).direction * gTintStrength : 0;
         double len = hypot(light.dx, light.dy);
         if (len > 1e-6) { gLightX = -light.dx / len; gLightY = -light.dy / len; }
+        if (golden) gTint = beam * XRXGoldenHour(sun.altitude);
+        if (first && gFirstLight == XRXFirstLightOn) gTint = MAX(gTint, beam);
+        if (first && gFirstLight == XRXFirstLightWaiting && beam > .1 && XRXSchedulerVisible()) XRXWaitFirstLight();
     }
     XRXApplyDim(animated);
     XRXDimZoomIcons();
@@ -341,7 +475,7 @@ static void XRXUpdateNight(BOOL animated) {
         XRXUpdateNight(NO);
         XRXSchedulerAddTick(^(BOOL animated) {
             XRXUpdateNight(animated);
-            XRXDebugLog(@"[Night] dim=%.2f（最暗 %.2f）", gDim, gDimStrength);
+            XRXDebugLog(@"[Night] dim=%.2f（最暗 %.2f）炉火=%.2f 暖光=%.2f", gDim, gDimStrength, gHearth, gTint);
         });
     });
 }

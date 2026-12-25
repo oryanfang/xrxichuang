@@ -1,4 +1,5 @@
 #import "XRXHomeController.h"
+#import "XRXChristmas.h"
 #import "XRXLang.h"
 #import "XRXOutside.h"
 #import "XRXPrefs.h"
@@ -6,10 +7,35 @@
 
 #define XRX_STAY_SECONDS 2.0   // 停多久再进设置页
 
+// 一串灯沿一道弧挂着，远近虚实不一；位置是写死的，每次看都一样
+static UIImage *XRXLightsImage(CGFloat width) {
+    static const struct { double x, y, r, v; } bulbs[] = { { .02, 6, 6.6, .55 }, { .165, 13, 9.4, .66 }, { .28, 25, 6.4, .56 }, { .385, 24, 8.4, .62 }, { .49, 31, 7.4, .48 },
+        { .61, 30, 11.6, .86 }, { .71, 26, 9.8, .78 }, { .835, 13, 10.6, .84 }, { .975, 3, 7.4, .74 } };
+    CGFloat pad = 40;
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(width, 40 + pad * 2)] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        for (size_t i = 0; i < sizeof bulbs / sizeof *bulbs; i++) {
+            CGPoint at = CGPointMake(bulbs[i].x * width, pad + bulbs[i].y);
+            double r = bulbs[i].r, v = bulbs[i].v * .46;
+            UIColor *warm = [UIColor colorWithRed:1 green:.74 blue:.42 alpha:1];
+            NSArray *halo = @[ (id)[warm colorWithAlphaComponent:v * .26].CGColor, (id)[warm colorWithAlphaComponent:v * .10].CGColor, (id)[warm colorWithAlphaComponent:0].CGColor ];
+            NSArray *core = @[ (id)[warm colorWithAlphaComponent:v].CGColor, (id)[warm colorWithAlphaComponent:v].CGColor, (id)[warm colorWithAlphaComponent:0].CGColor ];
+            CGGradientRef a = CGGradientCreateWithColors(space, (__bridge CFArrayRef)halo, (CGFloat[]){ 0, .45, 1 });
+            CGGradientRef b = CGGradientCreateWithColors(space, (__bridge CFArrayRef)core, (CGFloat[]){ 0, .74, 1 });
+            CGContextDrawRadialGradient(ctx.CGContext, a, at, 0, at, r * 3.4, 0);
+            CGContextDrawRadialGradient(ctx.CGContext, b, at, 0, at, r * 1.12, 0);
+            CGGradientRelease(a);
+            CGGradientRelease(b);
+        }
+        CGColorSpaceRelease(space);
+    }];
+}
+
 @implementation XRXHomeController {
     XRXWallLight *_wall;
     UILabel *_name, *_place, *_title;
     UIView *_veil;
+    UIImageView *_lights;   // 圣诞那三天，天黑后墙上一串虚掉的灯
     BOOL _darkTop, _leaving;
 }
 
@@ -25,6 +51,10 @@
     _veil.autoresizingMask = _wall.autoresizingMask;
     _veil.backgroundColor = [UIColor colorWithRed:.07 green:.07 blue:.11 alpha:1];
     [self.view addSubview:_veil];
+
+    _lights = [UIImageView new];
+    _lights.hidden = YES;
+    [self.view addSubview:_lights];
 
     _name = [UILabel new];
     _name.numberOfLines = 0;
@@ -49,6 +79,15 @@
     ]];
     self.view.accessibilityViewIsModal = YES;
     [self.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(leave)]];
+}
+
+// 灯挂在「西窗」两个字下面，不压着字
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat w = self.view.bounds.size.width;
+    if (_lights.hidden || w < 1) return;
+    if (_lights.image.size.width != w) _lights.image = XRXLightsImage(w);
+    _lights.frame = CGRectMake(0, self.view.safeAreaInsets.top + 52, w, _lights.image.size.height);
 }
 
 - (void)coverController:(UIViewController *)parent {
@@ -99,7 +138,13 @@
     NSString *place = s.hasPlace ? XRXPrefString(kXRXHereName) : nil;
     _place.hidden = !place.length;
     _place.attributedText = XRXSet(place ?: @"", 16, 1.6, 22);
-    _title.attributedText = XRXSet(XRXT(XRXHomeWordsFor(s)), 32, XRXEnglish() ? .3 : 3.2, 42);
+    int christmas = XRXChristmasToday();
+    _lights.hidden = !christmas || !out.night;
+    [self.view setNeedsLayout];
+    NSString *words = XRXT(XRXHomeWordsFor(s));
+    if (s.hasPlace && christmas) words = christmas == 24 ? XRXT(@"平安夜快乐") : XRXT(@"圣诞快乐");
+    else if (s.hasPlace && XRXNewYearToday()) words = XRXT(@"元旦快乐");
+    _title.attributedText = XRXSet(words, 32, XRXEnglish() ? .3 : 3.2, 42);
 
     UIColor *deep = [UIColor colorWithRed:.20 green:.16 blue:.13 alpha:1], *pale = [UIColor colorWithRed:.98 green:.92 blue:.86 alpha:1];
     UIColor *low = !veiled && XRXWallLuminance(look, YES) > .47 ? deep : pale;

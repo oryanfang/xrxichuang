@@ -188,6 +188,10 @@ static UIImage *XRXTrack(BOOL night) {   // 滑块的轨道：从亮到暗
         [self add:dim after:0];
     }];
 
+    [self section:XRXT(@"节日") with:^{
+        [self add:[self row:XRXT(@"节日装饰") hint:nil right:[self toggle:kXRXHolidays fallback:YES label:XRXT(@"节日装饰") then:nil]] after:0];
+    }];
+
     [self section:XRXT(@"电量") with:^{
         [self add:[self row:XRXT(@"低电量模式下暂停动画") hint:XRXT(@"不显示雨、雪、雾和水珠") right:[self toggle:kXRXLowPowerPause fallback:YES label:XRXT(@"低电量模式下，暂停雨、雪、雾和水珠") then:nil]] after:0];
         [self add:[self row:XRXT(@"水珠流畅度") hint:nil right:nil] after:0];

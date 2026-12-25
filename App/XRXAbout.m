@@ -8,13 +8,13 @@ static NSString *const kRepo = @"oryanfang/xrxichuang";
 
 static NSArray<NSString *> *XRXSettingKeys(void) {
     return @[ kXRXEnabled, kXRXShadows, kXRXRim, kXRXMoonlight, kXRXRain, kXRXSnow, kXRXFog, kXRXShadowStrength, kXRXGoldenHour, kXRXFixedTime, kXRXFixedTimeAt,
-              kXRXWeatherLink, kXRXAfterRainDrops, kXRXDropStay, kXRXFingerWipe, kXRXNightDim, kXRXDimStrength, kXRXLowPowerPause, kXRXDropRate ];
+              kXRXWeatherLink, kXRXAfterRainDrops, kXRXDropStay, kXRXFingerWipe, kXRXNightDim, kXRXDimStrength, kXRXLowPowerPause, kXRXDropRate, kXRXHolidays ];
 }
 
-NSString *XRXAppVersion(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0.1"; }
+NSString *XRXAppVersion(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.2.1"; }
 
 // 每一版的名字，发版时跟版本号一起改
-NSString *XRXVersionTitle(void) { return [NSString stringWithFormat:@"%@ %@", XRXT(@"冬至"), XRXAppVersion()]; }
+NSString *XRXVersionTitle(void) { return [NSString stringWithFormat:@"%@ %@", XRXT(@"圣诞"), XRXAppVersion()]; }
 
 NSURL *XRXFeedbackURL(void) { return [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/issues/new", kRepo]]; }
 

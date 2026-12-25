@@ -163,6 +163,12 @@ void XRXSchedulerAddVisibilityObserver(void (^observer)(BOOL visible)) {
     [gVisibilityObservers addObject:[observer copy]];
 }
 
+static NSMutableArray<void (^)(NSString *)> *gAppObservers;
+void XRXSchedulerAddAppObserver(void (^observer)(NSString *bundleID)) {
+    if (!gAppObservers) gAppObservers = [NSMutableArray array];
+    [gAppObservers addObject:[observer copy]];
+}
+
 BOOL XRXSchedulerVisible(void) { return gVisible; }
 BOOL XRXSchedulerAwake(void) { return gScreenOn && gUnlocked; }
 BOOL XRXSchedulerCovered(void) { return gScreenOn && gUnlocked && gHomeInFront && XRXCoverReason() != nil; }
@@ -175,6 +181,10 @@ double XRXSchedulerInterval(void) { return gInterval; }
 - (void)frontDisplayDidChange:(id)display {
     %orig;
     BOOL home = (display == nil);
+    if (gAppObservers.count && [display respondsToSelector:@selector(bundleIdentifier)]) {
+        NSString *app = [display bundleIdentifier];
+        if (app.length) for (void (^observer)(NSString *) in gAppObservers) observer(app);
+    }
     if (home == gHomeInFront) return;
     gHomeInFront = home;
     XRXReevaluate(home ? @"回到主屏幕" : @"进入 App");

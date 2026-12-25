@@ -24,3 +24,4 @@ void test_now(void);
 void test_flash(void);
 void test_lang(void);
 void test_live_icon(void);
+void test_christmas(void);

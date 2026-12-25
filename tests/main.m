@@ -17,6 +17,7 @@ int main(void) {
         test_flash();
         test_lang();
         test_live_icon();
+        test_christmas();
     }
     if (gXRXFailures) fprintf(stderr, "\n%d 项失败\n", gXRXFailures);
     else printf("全部通过\n");
