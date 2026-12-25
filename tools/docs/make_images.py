@@ -1,4 +1,4 @@
-# README 截图、活图标的一天、社交预览图。全部在 Mac 上渲染，不用真机桌面。
+# README 截图、活图标的一天。社交预览图在 docs/make_social_preview.swift。全部在 Mac 上渲染，不用真机桌面。
 # 用法：先跑 tools/home/settings_page.sh 和 live_icon.sh，再 make_images.py <中文页目录> <英文页目录> <live-N.png 目录>
 import sys, os
 from PIL import Image, ImageDraw, ImageFilter, ImageEnhance, ImageFont
@@ -20,8 +20,3 @@ for lang, d in (('-zh', zh), ('', en)):
     for i, k in enumerate((0, 2, 4, 6, 7, 8)):
         x = 95 + i * 270; glass(b, soft, k, x, 85, 180); T.text((x + 90, 322), names[i], font=F(30), fill=(235, 232, 228), anchor='mm')
     b.save(f'docs/screenshots/icon{lang}.png', optimize=True)
-    c = wall(1280, 640, .2); soft = ImageEnhance.Color(c.filter(ImageFilter.GaussianBlur(60))).enhance(1.8); T = ImageDraw.Draw(c); glass(c, soft, 4, 150, 195, 250)
-    T.text((490, 262), '西窗', font=F(104), fill=(248, 240, 228), anchor='lm')
-    T.text((494, 372), '让桌面有天气、日光和月光' if lang else 'Weather, sunlight and moonlight', font=F(36), fill=(226, 218, 208), anchor='lm')
-    if not lang: T.text((494, 422), 'on your home screen', font=F(36), fill=(226, 218, 208), anchor='lm')
-    c.save(f'docs/social-preview{lang}.png', optimize=True)
