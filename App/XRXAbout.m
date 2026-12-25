@@ -11,12 +11,15 @@ static NSArray<NSString *> *XRXSettingKeys(void) {
               kXRXWeatherLink, kXRXAfterRainDrops, kXRXDropStay, kXRXFingerWipe, kXRXNightDim, kXRXDimStrength, kXRXLowPowerPause, kXRXDropRate, kXRXHolidays ];
 }
 
-NSString *XRXAppVersion(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.2.1"; }
+NSString *XRXAppVersion(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.2.2"; }
 
 // 每一版的名字，发版时跟版本号一起改
 NSString *XRXVersionTitle(void) { return [NSString stringWithFormat:@"%@ %@", XRXT(@"圣诞"), XRXAppVersion()]; }
 
 NSURL *XRXFeedbackURL(void) { return [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/issues/new", kRepo]]; }
+
+// 经软件源里的跳转页打开，换邀请链接时只改那一页，不用发新版
+NSURL *XRXDiscordURL(void) { return [NSURL URLWithString:@"https://oryanfang.github.io/repo/discord/"]; }
 
 BOOL XRXVersionNewer(NSString *latest, NSString *installed) {
     if ([latest.lowercaseString hasPrefix:@"v"]) latest = [latest substringFromIndex:1];

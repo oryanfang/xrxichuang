@@ -207,6 +207,7 @@ static UIImage *XRXTrack(BOOL night) {   // 滑块的轨道：从亮到暗
         [self add:[self languageControl] after:0];
         [self add:[self link:XRXT(@"检查更新") note:XRXVersionTitle() hint:nil action:@selector(checkUpdate)] after:0];
         [self add:[self link:XRXT(@"反馈问题") note:nil hint:nil action:@selector(openFeedback)] after:0];
+        [self add:[self link:@"Discord" note:nil hint:nil action:@selector(openDiscord)] after:0];
         [self add:[self link:XRXT(@"复制问题信息") note:nil hint:XRXT(@"含版本、机型和设置，不含城市") action:@selector(copyInfo)] after:0];
         [self add:[self link:XRXT(@"恢复默认设置") note:nil hint:XRXT(@"不影响城市和光敏设置") action:@selector(askReset)] after:0];
     }];
@@ -573,6 +574,7 @@ static UIImage *XRXTrack(BOOL night) {   // 滑块的轨道：从亮到暗
     });
 }
 
+- (void)openDiscord { [UIApplication.sharedApplication openURL:XRXDiscordURL() options:@{} completionHandler:nil]; }
 - (void)openFeedback { [UIApplication.sharedApplication openURL:XRXFeedbackURL() options:@{} completionHandler:nil]; }
 
 - (void)copyInfo {
